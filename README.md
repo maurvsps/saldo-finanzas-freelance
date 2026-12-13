@@ -50,6 +50,10 @@ Con una automatización de Atajos, cada pago con **Apple Pay** se anota solo y s
 
 Con **Tocar atrás** (doble toque = gasto, triple = ingreso) un atajo de la app Atajos registra un movimiento sin abrir Saldo: lo manda a una hoja de Google (`ios/apps-script/Code.gs`) y Saldo lo trae al abrirse. Todo el paso a paso está en [`ios/GUIA-IPHONE.md`](ios/GUIA-IPHONE.md). La dirección del buzón y la clave se guardan solo en el dispositivo (Ajustes → Atajo del iPhone), no en los respaldos.
 
+## Controles de cristal
+
+La barra, los selectores, los botones principales, los desplegables, los avisos y «desliza para borrar» son de [Liquid Glass UI](https://liquidglass.onemorethink.dev/docs) (React, MIT), igual que en FitGeek. `glass/src/main.jsx` viste los controles de la app y `glass/lib/` es la librería sin cambios. La app usa el resultado compilado (`glass.js`, `glass.css`); si cambias algo en `glass/`, ejecuta `npm --prefix glass run build`. Si el script no carga, la app funciona con sus controles de siempre.
+
 ## Publicar una versión
 
-Al cambiar la web, sube el mismo número en cuatro sitios: `APP_VERSION` en `app.js`, `version.json`, el `?v=` de `styles.css` y `app.js` en `index.html`, y `CACHE` y la lista `SHELL` de `sw.js`. Luego copia `index.html`, `app.js`, `styles.css`, `version.json`, `manifest.webmanifest`, `sw.js` y la carpeta `icons/` a `dist/`. La app de Android revisa `version.json` al abrirse o al volver a ella y se recarga sola si hay una versión nueva.
+Al cambiar la web, sube el mismo número en cuatro sitios: `APP_VERSION` en `app.js`, `version.json`, el `?v=` de `styles.css` y `app.js` en `index.html`, y `CACHE` y la lista `SHELL` de `sw.js`. Luego copia `index.html`, `app.js`, `glass.js`, `glass.css`, `styles.css`, `version.json`, `manifest.webmanifest`, `sw.js` y la carpeta `icons/` a `dist/`. La app de Android revisa `version.json` al abrirse o al volver a ella y se recarga sola si hay una versión nueva.

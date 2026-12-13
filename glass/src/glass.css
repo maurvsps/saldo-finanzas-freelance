@@ -1,0 +1,45 @@
+/* Sin preflight de Tailwind: la app ya tiene su propia base. Solo las utilidades que usa la librería. */
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css" source(none);
+@source "../lib";
+@source "./main.jsx";
+/* «ring» ya es la clase de los anillos de la app */
+@source not inline("ring");
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) { &:where(:root:not([data-theme="light"]) *) { @slot; } }
+}
+
+/* ===== Liquid Glass en Saldo ===== */
+.lg-orig{display:none!important}
+.lg-host{display:block;min-width:0}
+.lg-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* lentes: barra de pestañas y selectores */
+.lg-hl{position:absolute!important;inset:0;border-radius:inherit;pointer-events:none;z-index:-1}
+[data-glass-moving] .lg-hl{opacity:0}
+#nav.lg{isolation:isolate}
+#nav.lg .nav-item{position:relative;z-index:1;border-radius:999px;background:none;transition:none}
+#nav.lg .nav-item .lg-hl{background:#3a3a3c}
+#nav.lg[data-glass-traveling] .nav-item.active{color:var(--ink-2)}
+.seg.lg{isolation:isolate}
+.seg.lg button{border-radius:999px;transition:none}
+.seg.lg .lg-hl{background:#636366;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
+
+/* botones: ocupan el hueco del original */
+.lg-btn>*,.lg-slide>*{width:100%}
+.lg-btn>button{min-width:0;padding-inline:12px!important}
+.btn-row>.lg-host,.form-actions>.lg-host{flex:1;min-width:0}
+.hero .hero-actions>.lg-host{display:grid}
+.lg-lbl{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;font-size:16px;font-weight:600}
+.lg-lbl .ic{width:19px;height:19px}
+.lg-slide{margin-top:4px}
+
+/* desplegables */
+.lg-select>div{width:100%;gap:0}
+.lg-opt{display:inline-flex;align-items:center;gap:10px}
+
+/* avisos */
+body.lg-on #toast{display:none}
+/* la app es siempre oscura: el texto de los menús va en blanco sea cual sea el fondo que haya detrás */
+.lg-select [role=listbox],.lg-select [role=option],[data-glass-tone]{color:#fff!important}

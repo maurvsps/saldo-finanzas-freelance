@@ -2,7 +2,7 @@
 
 // ── Configuración ──
 // Versión publicada: debe coincidir con version.json y con el ?v= de index.html.
-const APP_VERSION = 57;
+const APP_VERSION = 60;
 const KEY = 'saldo-v2';
 const OLD_KEY = 'saldo-freelance-v1';
 // ID de cliente OAuth (público). Se usa para guardar tus datos en tu Google Drive (carpeta oculta de la app).
@@ -682,8 +682,8 @@ const VIEWS = {
   inicio: { label: 'Inicio', icon: 'home', render: viewHome },
   clientes: { label: 'Clientes', icon: 'users', render: viewClients },
   gastos: { label: 'Gastos', icon: 'receipt', render: viewExpenses },
-  suscripciones: { label: 'Suscripciones', icon: 'repeat', render: viewSubs },
-  ajustes: { label: 'Ajustes', icon: 'settings', render: viewSettings, desk: true },
+  suscripciones: { label: 'Suscripciones', icon: 'repeat', short: 'Subs', render: viewSubs },
+  ajustes: { label: 'Ajustes', icon: 'settings', render: viewSettings },
 };
 // Retiros vive dentro de Clientes (una pestaña más); su dirección #retiros sigue funcionando.
 const ALIASES = { cobros: 'clientes', retiros: 'clientes' };
@@ -696,6 +696,7 @@ function currentView() {
 // Lente de cristal de la barra inferior: se desliza hasta la pestaña activa (solo se ve en móvil).
 let navLens = null;
 function placeLens() {
+  if (window.Glass) return; // con los controles de cristal la lente la lleva glass.js
   const nav = $('nav');
   if (!navLens) {
     navLens = document.createElement('i');
@@ -718,25 +719,37 @@ function placeLens() {
 }
 
 // Al apoyar el dedo en la barra, la lente se infla como una gota de cristal.
-document.addEventListener('pointerdown', e => { if (navLens && e.target.closest && e.target.closest('.nav-item')) navLens.classList.add('press'); });
+document.addEventListener('pointerdown', e => { if (!window.Glass && navLens && e.target.closest && e.target.closest('.nav-item')) navLens.classList.add('press'); });
 ['pointerup', 'pointercancel', 'dragend'].forEach(t => document.addEventListener(t, () => navLens && navLens.classList.remove('press')));
 
 function render() {
   syncLinked();
   const name = currentView();
-  if ($('nav').dataset.view !== name) {
-    $('nav').dataset.view = name;
+  // La barra se crea una sola vez y luego solo cambia la activa: así la lente de cristal puede viajar.
+  if (!$('nav').querySelector('.nav-item')) {
     $('nav').innerHTML = Object.entries(VIEWS).map(([k, v]) =>
       `<a class="nav-item${k === name ? ' active' : ''}${v.desk ? ' desk' : ''}" href="#${k}"${k === name ? ' aria-current="page"' : ''}>${icon(v.icon, '', k === name)}<span>${v.short || v.label}</span></a>`).join('');
+  }
+  for (const item of $('nav').querySelectorAll('.nav-item')) {
+    const k = item.getAttribute('href').slice(1), on = k === name;
+    if (item.classList.contains('active') === on && item.dataset.ready) continue;
+    item.dataset.ready = '1';
+    item.classList.toggle('active', on);
+    if (on) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+    item.querySelector('svg')?.insertAdjacentHTML('beforebegin', icon(VIEWS[k].icon, '', on));
+    item.querySelector('svg + svg')?.remove();
   }
   const badge = subAlerts().length, subNav = $('nav').querySelector('a[href="#suscripciones"]');
   if (subNav) { subNav.querySelector('.nav-badge')?.remove(); if (badge) subNav.insertAdjacentHTML('beforeend', `<i class="nav-badge" aria-label="${badge} avisos">${badge}</i>`); }
   placeLens();
+  window.Glass?.nav();
   $('pageTitle').textContent = name === 'clientes' && cTab() === 'retiros' ? 'Retiros' : VIEWS[name].label;
   $('view').innerHTML = VIEWS[name].render();
+  panelize($('view'));
   $('view').classList.forEach(c => { if (c.startsWith('view-')) $('view').classList.remove(c); });
   $('view').classList.add(`view-${name}`);
-  enterScreen(name === 'gastos' ? `${name}:${gTab}` : name === 'clientes' ? `${name}:${cTab()}` : name);
+  enterScreen(name === 'gastos' ? `${name}:${gTab}` : name === 'clientes' ? `${name}:${cTab()}` : subTab[name] ? `${name}:${subTab[name]}` : name);
   syncSeg(name);
   animateCounts($('view'));
   enhanceSelects($('view'));
@@ -777,7 +790,7 @@ let lastScreen = '';
 let lastSeg = null;
 function syncSeg(name) {
   const seg = $('view').querySelector('.seg');
-  if (!seg) { lastSeg = null; return; }
+  if (!seg || window.Glass) { lastSeg = null; return; }
   const on = seg.querySelector('button.on');
   if (!on) return;
   const thumb = document.createElement('i');
@@ -856,42 +869,61 @@ function productRow(c, p, m, showClient = false, detail = false) {
   </div>${unitToggle}${unitList}</div>`;
 }
 
+// ── Paneles: sub-pestañas, título de sección fuera de la tarjeta y filas de acción ──
+const subTab = { inicio: 'resumen', suscripciones: 'lista', ajustes: 'general' };
+const subTabs = (view, tabs) => `<div class="seg" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${k === subTab[view]}" class="${k === subTab[view] ? 'on' : ''}" data-act="sub" data-view="${view}" data-tab="${k}">${l}</button>`).join('')}</div>`;
+const panel = (title, body, { side = '', cls = '' } = {}) => `<section class="card ${cls}"><div class="card-head"><h2>${title}</h2>${side}</div>${body}</section>`;
+const actRow = (ic, title, text, attrs, cls = '') => `<button type="button" class="row act ${cls}" ${attrs}><span class="act-ic">${icon(ic)}</span><span class="row-main"><b>${title}</b><small>${text}</small></span>${icon('chevronRight', 'wallet-edit')}</button>`;
+const statRow = items => `<div class="stat-row">${items.map(([v, l, cls = '']) => `<span><b class="${cls}">${v}</b><small>${l}</small></span>`).join('')}</div>`;
+// Saca la cabecera de cada tarjeta y la deja como título de sección, encima de ella.
+function panelize(root) {
+  root.querySelectorAll(':scope > section.card:not(.hero):not(.sub-alert)').forEach(card => {
+    const head = card.firstElementChild;
+    if (!head?.classList.contains('card-head') || !head.querySelector(':scope > h2')) return;
+    head.classList.add('sec');
+    card.before(head);
+  });
+}
+
 function viewHome() {
+  const tabs = subTabs('inicio', [['resumen', 'Resumen'], ['billeteras', 'Billeteras']]);
+  if (subTab.inicio === 'billeteras') return tabs + walletsPanel();
   const now = thisMonth();
   const foreign = [...new Set(data.wallets.map(w => w.currency))].filter(c => c !== 'PEN');
-  const rateNote = foreign.length ? foreign.map(c => `1 ${c} = ${money(data.rates[c])}`).join(' · ') : 'Todo en soles';
   const pend = pendingCharges();
-  const sw = spendWallet();
-  return `
+  const until = horizonDate(data.horizon), f = forecast(until);
+  return `${tabs}
   ${linkConflictCard()}
   <section class="card hero money-hero">
+    <div class="hero-top"><div><h2>Tu dinero</h2><small>${cap(fmtDate(todayISO(), { weekday: 'long', day: 'numeric', month: 'long' }))}</small></div></div>
     ${forecastBlock()}
-    <p class="hero-note">${esc(rateNote)}</p>
+    ${statRow([[money(f.pending), 'por cobrar'], [money(f.future), 'por hacer'], ...(foreign.length ? [[money(data.rates[foreign[0]]), `1 ${foreign[0]}`]] : [])])}
+    <div class="btn-row hero-actions">
+      <button class="btn ghost" data-act="newExpenseHome">${icon('receipt')}Gasto</button>
+      <button class="btn primary" data-act="newWithdrawal">${icon('banknote')}Retiré</button>
+    </div>
   </section>
   ${subAlertsCard()}
-  ${pend.length ? `<section class="card">
-    <div class="card-head"><h2>Por cobrar</h2><span class="count-pill">${pend.length}</span></div>
-    <div class="rows">${pend.map(chargeRow).join('')}</div>
-  </section>` : ''}
+  ${pend.length ? panel('Por cobrar', `<div class="rows">${pend.map(chargeRow).join('')}</div>`, { side: `<span class="count-pill">${pend.length}</span>` }) : ''}
   ${plannedHomeCard()}
-  <section class="card">
-    <div class="card-head"><h2>Tus billeteras</h2><button class="btn-sm ghost" data-act="updateBalances">${icon('refresh')}Actualizar</button></div>
-    <div class="wallet-list">${data.wallets.map(w => `
+  ${data.clients.length ? '' : `<section class="card quest">${emptyState('Agrega a tus clientes y lo que les haces para ir anotando cada entrega.', newClientButton())}</section>`}
+  ${nextWithdrawalCard()}
+  ${goalsCard(now)}`;
+}
+function walletsPanel() {
+  return panel('Tus billeteras', `<div class="wallet-list">${data.wallets.map(w => `
       <button class="wallet${isLinked(w) ? ' linked' : ''}" data-act="${isLinked(w) ? 'adjustYape' : 'editWallet'}" data-id="${w.id}" aria-label="Escribir saldo de ${esc(w.name)}">
         ${walletTile(w)}
         <span class="wallet-name">${esc(w.name)}${isLinked(w) ? `<em class="tag link-tag">${icon('link')}Gastos</em>` : ''}<small>${isLinked(w) ? 'Se mueve con tus gastos' : w.updated ? `Actualizado ${relDate(w.updated)}` : CURRENCY_NAMES[w.currency] || w.currency}</small></span>
         <span class="wallet-amount">${money(w.balance, w.currency)}${w.currency !== 'PEN' ? `<small>≈ ${money(toPEN(w.balance, w.currency))}</small>` : ''}</span>
         ${icon('chevronRight', 'wallet-edit')}
       </button>`).join('')}
-    </div>
-    <div class="btn-row hero-actions">
-      <button class="btn ghost" data-act="newExpenseHome">${icon('receipt')}Gasto</button>
-      <button class="btn primary" data-act="newWithdrawal">${icon('banknote')}Retiré</button>
-    </div>
-  </section>
-  ${data.clients.length ? '' : `<section class="card quest">${emptyState('Agrega a tus clientes y lo que les haces para ir anotando cada entrega.', newClientButton())}</section>`}
-  ${nextWithdrawalCard()}
-  ${goalsCard(now)}`;
+    </div>`)
+    + panel('Acciones', `<div class="rows">
+      ${actRow('refresh', 'Actualizar saldos', 'Lo que tienes hoy en cada una', 'data-act="updateBalances"')}
+      ${actRow('banknote', 'Registrar un retiro', 'De una billetera a otra', 'data-act="newWithdrawal"')}
+      ${actRow('plus', 'Añadir billetera', 'Banco, efectivo o billetera digital', 'data-act="newWallet"')}
+    </div>`);
 }
 
 
@@ -959,20 +991,12 @@ function forecastBlock() {
   const until = horizonDate(data.horizon), f = forecast(until);
   const day = fmtDate(until, { day: 'numeric', month: 'short', year: until.slice(0, 4) === todayISO().slice(0, 4) ? undefined : 'numeric' });
   const gain = f.total - f.now;
-  return `<p class="label">Tu dinero hoy</p>
-  <p class="hero-amount">${countNum('hero', f.now)}</p>
+  return `<p class="hero-amount">${countNum('hero', f.now)}</p>
   <button class="fc-chip" data-act="forecastDetail" aria-label="Ver qué incluye la previsión">
     <span class="fc-chip-ic">${icon('rocket')}</span>
     <span>Al ${day} tendrías <b>${money(f.total)}</b>${gain > 0.005 ? ` <em>+${moneyShort(gain)}</em>` : ''}</span>
     ${icon('chevronRight', 'fc-more')}
-  </button>
-  <div class="fc-breakdown">
-    <span><small>Por cobrar</small><b>${money(f.pending)}</b></span>
-    <span><small>Por hacer</small><b>${money(f.future)}</b></span>
-    ${f.planned > 0 ? `<span><small>Previstos</small><b>−${money(f.planned)}</b></span>` : ''}
-    ${f.subs > 0 ? `<span><small>Suscripciones</small><b>−${money(f.subs)}</b></span>` : ''}
-    ${f.costs.count ? `<span><small>Comisiones</small><b>−${money(f.costs.total)}</b></span>` : ''}
-  </div>`;
+  </button>`;
 }
 
 function chargeRow({ c, m, due }) {
@@ -1134,7 +1158,9 @@ function viewSettings() {
   const googleText = !gTokenClient ? 'Google no está disponible ahora mismo.'
     : signed ? 'Tus datos se guardan en tu Google Drive y se sincronizan entre dispositivos.'
     : 'Entra con Google para guardar una copia en tu Drive y usar Saldo en varios dispositivos.';
-  return `
+  const tabs = subTabs('ajustes', [['general', 'General'], ['datos', 'Datos']]);
+  const goalRow = (ic, title, value) => actRow(ic, title, value, 'data-act="goals"');
+  if (subTab.ajustes === 'general') return `${tabs}
   <section class="card">
     <div class="card-head"><h2>Billeteras</h2><button class="btn-sm ghost" data-act="newWallet">${icon('plus')}Añadir</button></div>
     <div class="rows">${data.wallets.map(w => `
@@ -1149,10 +1175,10 @@ function viewSettings() {
       <small class="field-hint">Su saldo lo calculan tus gastos e ingresos: no lo escribes dos veces. Solo billeteras en soles.</small>
     </label>
   </section>
-  <section class="card">
-    <div class="card-head"><h2>${icon('target')}Metas</h2><button class="btn-sm ghost" data-act="goals">${icon('edit')}Editar</button></div>
-    <p class="muted small">Ingresos al mes: <b class="ink">${data.goals.income ? money(data.goals.income) : 'sin meta'}</b> · Presupuesto de gastos: <b class="ink">${data.goals.budget ? money(data.goals.budget) : 'sin presupuesto'}</b></p>
-  </section>
+  ${panel('Metas', `<div class="rows">
+    ${goalRow('target', 'Ingresos al mes', data.goals.income ? money(data.goals.income) : 'Sin meta')}
+    ${goalRow('shield', 'Presupuesto de gastos', data.goals.budget ? money(data.goals.budget) : 'Sin presupuesto')}
+  </div>`)}
   <section class="card">
     <div class="card-head"><h2>Tipo de cambio</h2></div>
     <p class="muted small">Cuántos soles equivalen a cada moneda.${data.ratesDate ? ` Actualizado el ${fmtDate(data.ratesDate, { day: 'numeric', month: 'long' })}.` : ''}</p>
@@ -1163,7 +1189,8 @@ function viewSettings() {
         <button class="btn primary">Guardar</button>
       </div>
     </form>
-  </section>
+  </section>`;
+  return `${tabs}
   ${GOOGLE_ENABLED ? `<section class="card">
     <div class="card-head"><h2>Google Drive</h2></div>
     <p class="muted small">${googleText}</p>
@@ -1181,18 +1208,13 @@ function viewSettings() {
       </div>
     </form>
   </section>
-  <section class="card">
-    <div class="card-head"><h2>Respaldo</h2></div>
-    <div class="btn-row">
-      <button class="btn ghost" data-act="exportData">${icon('download')}Descargar respaldo</button>
-      <button class="btn ghost" data-act="importData">${icon('upload')}Importar respaldo</button>
-    </div>
-  </section>
-  <section class="card danger">
-    <div class="card-head"><h2>Borrar datos</h2></div>
-    <p class="muted small">Elimina billeteras, clientes, trabajos anotados, cobros, gastos y retiros de este dispositivo.</p>
-    <div class="btn-row"><button class="btn danger" data-act="resetData">${icon('trash')}Borrar todo</button></div>
-  </section>`;
+  ${panel('Respaldo', `<div class="rows">
+    ${actRow('download', 'Descargar respaldo', 'Un archivo con todos tus datos', 'data-act="exportData"')}
+    ${actRow('upload', 'Importar respaldo', 'Restaura un archivo guardado', 'data-act="importData"')}
+  </div>`)}
+  ${panel('Borrar datos', `<div class="rows">
+    ${actRow('trash', 'Borrar todo', 'Billeteras, clientes, cobros, gastos y retiros de este dispositivo', 'data-act="resetData"', 'destructive')}
+  </div>`)}`;
 }
 
 // ── Menús de selección propios: cada <select> se queda oculto (sigue guardando el valor) y se muestra un menú de la app ──
@@ -1822,6 +1844,14 @@ function moveRow(x) {
     <span class="amount ${isIncome(x) ? 'pos' : 'neg'}">${gMoney(x)}</span>
   </button>`;
 }
+// Anillo del presupuesto del mes: cuánto llevas gastado de lo que te propusiste.
+function budgetRing(spent, budget) {
+  const pct = Math.round((spent / budget) * 100), c = 2 * Math.PI * 48;
+  return `<svg class="hero-ring" width="140" height="140" viewBox="0 0 110 110" role="img" aria-label="${pct}% del presupuesto gastado">
+    <circle class="bg" cx="55" cy="55" r="48"/>${pct > 0 ? `<circle class="fg${pct > 100 ? ' over' : ''}" cx="55" cy="55" r="48" stroke-dasharray="${(c * Math.min(100, pct)) / 100} ${c}" transform="rotate(-90 55 55)"/>` : ''}
+    <text x="55" y="58" font-size="22">${pct}%</text><text class="sub" x="55" y="73">del presupuesto</text>
+  </svg>`;
+}
 function gViewHome() {
   const m = thisMonth(), mv = data.expenses.filter(x => monthKey(x.date) === m && !isAdj(x));
   const inT = sumAmount(mv.filter(isIncome)), outT = sumAmount(mv.filter(isOut));
@@ -1829,28 +1859,23 @@ function gViewHome() {
   const sw = spendWallet(), b = data.goals.budget, left = b - outT;
   return `
   <section class="card hero spend-hero">
-    <p class="label">${sw ? `Saldo de ${esc(sw.name)}` : 'Saldo de gastos'}</p>
-    <p class="hero-amount ${yapeBalance() < 0 ? 'neg' : ''}">${countNum('spend', yapeBalance())}</p>
-    <p class="hero-note">${sw ? `${icon('link')}Misma billetera que en Inicio` : 'No está unida a ninguna billetera (Ajustes)'}</p>
-    <div class="btn-row"><button class="btn ghost on-dark" data-act="adjustYape">${icon('edit')}Ajustar saldo</button></div>
+    <div class="hero-split">
+      <div>
+        <small>${sw ? `Saldo de ${esc(sw.name)}` : 'Saldo de gastos'}</small>
+        <p class="hero-amount ${yapeBalance() < 0 ? 'neg' : ''}">${countNum('spend', yapeBalance())}</p>
+        <small>${b > 0 ? (left < 0 ? `Te pasaste ${money(-left)} en ${monthName(m)}` : `Te quedan ${money(left)} en ${monthName(m)}`) : sw ? 'Misma billetera que en Inicio' : 'Sin billetera unida'}</small>
+      </div>
+      ${b > 0 ? budgetRing(outT, b) : ''}
+    </div>
+    ${statRow([[money(outT), `gastos de ${monthName(m)}`, 'neg'], [money(inT), 'ingresos', 'pos'], [String(mv.length), 'movimientos']])}
+    <div class="btn-row hero-actions">
+      <button class="btn out" data-act="newExpense">${icon('minus')}Gasto</button>
+      <button class="btn in" data-act="newIncome">${icon('plus')}Ingreso</button>
+    </div>
+    <button class="link hero-link" data-act="adjustYape">Ajustar saldo</button>
   </section>
-  <div class="btn-row big-actions">
-    <button class="btn out big" data-act="newExpense">${icon('minus')}Gasto</button>
-    <button class="btn in big" data-act="newIncome">${icon('plus')}Ingreso</button>
-  </div>
-  ${b > 0 ? `<section class="card hp">
-    <div class="hp-head"><span class="label">${icon('shield')}Presupuesto de ${monthName(m)}</span><b class="${left < 0 ? 'neg' : ''}">${left < 0 ? `Te pasaste ${money(-left)}` : `Te quedan ${money(left)}`}</b></div>
-    <div class="hp-bar ${left / b > 0.5 ? 'ok' : left / b > 0.2 ? 'mid' : 'low'}"><i style="width:${Math.round(Math.max(0, Math.min(1, left / b)) * 100)}%"></i></div>
-    <small class="muted">Gastos ${money(outT)} · Ingresos ${money(inT)}</small>
-  </section>` : `<div class="stats two">
-    <div class="stat"><span>Gastos de ${monthName(m)}</span><b class="neg">${money(outT)}</b></div>
-    <div class="stat"><span>Ingresos de ${monthName(m)}</span><b class="pos">${money(inT)}</b></div>
-  </div>`}
   ${plannedCard()}
-  <section class="card">
-    <div class="card-head"><h2>Últimos movimientos</h2>${data.expenses.length > 6 ? '<button class="link" data-act="gTab" data-tab="movs">Ver todos</button>' : ''}</div>
-    ${recent.length ? `<div class="rows">${recent.map(moveRow).join('')}</div>` : emptyState('Aún no anotas movimientos. Empieza ajustando tu saldo de Yape.')}
-  </section>
+  ${panel('Últimos movimientos', recent.length ? `<div class="rows">${recent.map(moveRow).join('')}</div>` : emptyState('Aún no anotas movimientos. Empieza ajustando tu saldo de Yape.'), { side: data.expenses.length > 6 ? '<button class="link" data-act="gTab" data-tab="movs">Ver todos</button>' : '' })}
   ${contactsCard()}`;
 }
 
@@ -2116,24 +2141,23 @@ function viewSubs() {
   const monthly = active.reduce((t, s) => t + subMonthlyPEN(s), 0), in30 = subsTotal(addDays(todayISO(), 30));
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
   const list = (title, items, extra = '') => items.length ? `<section class="card"><div class="card-head"><h2>${title}</h2><span class="count-pill">${items.length}</span>${extra}</div><div class="rows">${items.map(subRow).join('')}</div></section>` : '';
-  return `
+  const tabs = subTabs('suscripciones', [['lista', 'Mis pagos'], ['avisos', 'Avisos']]);
+  if (subTab.suscripciones === 'avisos') return tabs + panel('Recordatorios', `
+    <p class="muted small">${perm === 'granted' ? 'Avisos activados: te recuerdo las pruebas que terminan cuando abras Saldo.' : perm === 'denied' ? 'Los avisos están bloqueados en este navegador. Actívalos en los permisos del sitio.' : perm === 'unsupported' ? 'Este navegador no permite avisos.' : 'Activa los avisos para que Saldo te recuerde cancelar las pruebas gratis.'}</p>
+    <p class="muted small planned-note">Para que suene aunque no abras Saldo, toca <b class="ink">Añadir al calendario</b> en una prueba: crea un evento con alarma en tu calendario del teléfono.</p>
+    ${perm === 'default' ? `<div class="btn-row"><button class="btn primary" data-act="enableNotif">${icon('bell')}Activar avisos</button></div>` : ''}`);
+  return `${tabs}
   <section class="card hero spend-hero">
-    <p class="label">Gastas en suscripciones</p>
+    <small>Gastas en suscripciones</small>
     <p class="hero-amount">${countNum('subs', monthly)}<span class="dec"> /mes</span></p>
-    <p class="hero-note">≈ ${money(monthly * 12)} al año · ${active.length} ${active.length === 1 ? 'activa' : 'activas'}${in30 > 0 ? ` · ${money(in30)} en los próximos 30 días` : ''}</p>
-    <div class="btn-row"><button class="btn ghost on-dark" data-act="newSub">${icon('plus')}Suscripción</button><button class="btn ghost on-dark" data-act="newTrial">${icon('bell')}Prueba gratis</button></div>
+    ${statRow([[money(monthly * 12), 'al año'], [String(active.length), active.length === 1 ? 'activa' : 'activas'], [money(in30), 'en 30 días']])}
+    <div class="btn-row hero-actions"><button class="btn primary" data-act="newSub">${icon('plus')}Suscripción</button><button class="btn ghost" data-act="newTrial">${icon('bell')}Prueba gratis</button></div>
   </section>
   ${subAlertsCard()}
   ${list('Pruebas gratis', trials, trials.length > 1 ? `<button class="btn-sm ghost" data-act="subIcsAll">${icon('calendar')}Calendario</button>` : '')}
   ${list('Activas', active)}
   ${list('Pausadas', paused)}
-  ${data.subs.length ? '' : `<section class="card">${emptyState('Anota tus suscripciones (Netflix, Spotify, iCloud…) y tus pruebas gratis. Te aviso antes de que terminen para que cancelas a tiempo, y todo se descuenta de tu previsión.')}</section>`}
-  <section class="card">
-    <div class="card-head"><h2>${icon('bell')}Recordatorios</h2></div>
-    <p class="muted small">${perm === 'granted' ? 'Avisos activados: te recuerdo las pruebas que terminan cuando abras Saldo.' : perm === 'denied' ? 'Los avisos están bloqueados en este navegador. Actívalos en los permisos del sitio.' : perm === 'unsupported' ? 'Este navegador no permite avisos.' : 'Activa los avisos para que Saldo te recuerde cancelar las pruebas gratis.'}</p>
-    <p class="muted small planned-note">Para que suene aunque no abras Saldo, toca <b class="ink">Añadir al calendario</b> en una prueba: crea un evento con alarma en tu calendario del teléfono.</p>
-    ${perm === 'default' ? `<div class="btn-row"><button class="btn primary" data-act="enableNotif">${icon('bell')}Activar avisos</button></div>` : ''}
-  </section>`;
+  ${data.subs.length ? '' : `<section class="card">${emptyState('Anota tus suscripciones (Netflix, Spotify, iCloud…) y tus pruebas gratis. Te aviso antes de que terminen para que canceles a tiempo, y todo se descuenta de tu previsión.')}</section>`}`;
 }
 
 function subForm(x = null, pre = {}) {
@@ -2800,6 +2824,7 @@ const actions = {
     commit('Contacto quitado');
   },
   cTab: d => { location.hash = d.tab === 'retiros' ? '#retiros' : '#clientes'; },
+  sub: d => { subTab[d.view] = d.tab; render(); window.scrollTo(0, 0); },
   gTab: d => { gTab = d.tab in G_TABS ? d.tab : 'resumen'; gf.limit = 100; render(); window.scrollTo(0, 0); },
   gPrevMonth: () => { gf.month = shiftMonth(gf.month, -1); render(); },
   gNextMonth: () => { gf.month = shiftMonth(gf.month, 1); render(); },
@@ -2969,7 +2994,9 @@ function importFile(file) {
 }
 
 let toastTimer;
+window.saldoIcon = (...args) => icon(...args);
 function toast(msg) {
+  if (window.Glass) return window.Glass.toast(msg);
   const el = $('toast');
   el.textContent = msg;
   el.classList.add('show');
@@ -3090,7 +3117,7 @@ function initDrive() {
 // ── Inicio ──
 $('sheetClose').innerHTML = icon('x');
 $('sheetClose').onclick = closeSheet;
-$('gearBtn').innerHTML = icon('settings');
+$('gearBtn').textContent = 's';
 $('syncChip').onclick = () => { location.hash = '#ajustes'; };
 $('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 $('importFile').onchange = e => { importFile(e.target.files?.[0]); e.target.value = ''; };
@@ -3380,7 +3407,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   let drag = null, suppressClick = false;
   const items = () => [...document.querySelectorAll('#nav .nav-item:not(.desk)')];
   document.addEventListener('pointerdown', e => {
-    if (!navLens || !matchMedia('(max-width: 899px)').matches) return;
+    if (window.Glass || !navLens || !matchMedia('(max-width: 899px)').matches) return;
     const it = e.target.closest && e.target.closest('#nav .nav-item');
     if (!it) return;
     const nav = $('nav'), r = nav.getBoundingClientRect();
