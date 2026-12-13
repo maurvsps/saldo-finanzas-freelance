@@ -3,6 +3,7 @@
  *
  * Qué hace:
  *  - El atajo del iPhone (Tocar atrás) le manda cada gasto o ingreso (acción "add").
+ *    La automatización de Apple Pay usa la misma acción y manda además el comercio y la tarjeta.
  *    Queda como una fila en la hoja «Pendientes».
  *  - La app Saldo pide los pendientes (acción "pending"), los suma a tus movimientos y
  *    los marca como recibidos (acción "ack").
@@ -23,7 +24,7 @@ const TOKEN = 'CAMBIA-ESTA-CLAVE';
 const TZ = 'America/Lima';
 
 const SHEET_PENDING = 'Pendientes';
-const HEADERS = ['id', 'fecha', 'tipo', 'monto', 'categoria', 'contacto', 'nota', 'estado', 'recibido'];
+const HEADERS = ['id', 'fecha', 'tipo', 'monto', 'categoria', 'contacto', 'nota', 'estado', 'recibido', 'comercio', 'moneda', 'tarjeta'];
 const DEFAULT_META = {
   expense: ['Comida', 'Transporte', 'Vivienda', 'Servicios', 'Salud', 'Ocio', 'Compras', 'Trabajo', 'Impuestos', 'Otros'],
   income: ['Cobro', 'Yape recibido', 'Regalo', 'Reembolso', 'Venta', 'Otros'],
@@ -88,6 +89,8 @@ function sheet_() {
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
   }
+  // Hojas creadas antes de Apple Pay: les faltan los títulos de las columnas nuevas.
+  if (sh.getLastColumn() < HEADERS.length) sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
   sh.getRange('A:B').setNumberFormat('@'); // id y fecha como texto, para que Sheets no los convierta
   return sh;
 }
@@ -101,9 +104,36 @@ function dateText_(v) {
   return String(v || '');
 }
 
+// Entiende 25.5, «25,50», «S/ 25.50», «S/. 1,234.50» o «1.234,50 €», que es como puede llegar de Wallet.
+function parseAmount_(v) {
+  if (typeof v === 'number') return v;
+  const m = String(v === undefined || v === null ? '' : v).match(/\d(?:[\d.,\s]*\d)?/);
+  if (!m) return 0;
+  const n = m[0].replace(/\s/g, '');
+  const dec = n.match(/[.,](\d{1,2})$/);
+  const whole = (dec ? n.slice(0, -dec[0].length) : n).replace(/[.,]/g, '');
+  return Number(whole + (dec ? '.' + dec[1] : ''));
+}
+
+function currency_(v) {
+  const s = String(v || '').toUpperCase();
+  if (/S\/|PEN/.test(s)) return 'PEN';
+  if (/€|EUR/.test(s)) return 'EUR';
+  if (/£|GBP/.test(s)) return 'GBP';
+  if (/\$|USD/.test(s)) return 'USD';
+  return 'PEN';
+}
+
+// Sin signos al inicio: así Sheets nunca toma un texto como fórmula.
+function text_(v) {
+  return String(v || '').trim().replace(/^[=+\-@\s]+/, '').slice(0, 120);
+}
+
 function add_(p) {
-  const amount = Number(String(p.amount === undefined ? '' : p.amount).replace(',', '.'));
-  if (!(amount > 0)) return { ok: false, error: 'monto' };
+  const amount = parseAmount_(p.amount);
+  const merchant = text_(p.merchant);
+  if (!(amount > 0)) return { ok: false, error: 'monto', mensaje: 'No anoté el pago' + (merchant ? ' en ' + merchant : '') + ': no llegó el monto. Anótalo a mano.' };
+  const currency = currency_(p.amount);
   const id = String(p.id || Utilities.getUuid()).slice(0, 64);
   const sh = sheet_();
   const last = sh.getLastRow();
@@ -119,13 +149,17 @@ function add_(p) {
     date,
     p.kind === 'in' ? 'in' : 'out',
     Math.round(amount * 100) / 100,
-    String(p.category || '').trim() || 'Otros',
-    String(p.contact || '').trim(),
-    String(p.note || '').trim(),
+    text_(p.category) || (merchant ? '' : 'Otros'), // sin categoría y con comercio: la elige la app
+    text_(p.contact),
+    text_(p.note),
     'pendiente',
     '',
+    merchant,
+    currency,
+    text_(p.card),
   ]);
-  return { ok: true, id: id };
+  const symbol = { PEN: 'S/', USD: 'US$', EUR: '€', GBP: '£' }[currency];
+  return { ok: true, id: id, mensaje: 'Anotado ' + symbol + ' ' + amount.toFixed(2) + (merchant ? ' · ' + merchant : '') };
 }
 
 function pending_() {
@@ -145,6 +179,9 @@ function pending_() {
         category: String(r[4] || ''),
         contact: String(r[5] || ''),
         note: String(r[6] || ''),
+        merchant: String(r[9] || ''),
+        currency: String(r[10] || 'PEN'),
+        card: String(r[11] || ''),
       });
     }
   }

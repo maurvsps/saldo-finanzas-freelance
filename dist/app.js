@@ -2,7 +2,7 @@
 
 // ── Configuración ──
 // Versión publicada: debe coincidir con version.json y con el ?v= de index.html.
-const APP_VERSION = 54;
+const APP_VERSION = 57;
 const KEY = 'saldo-v2';
 const OLD_KEY = 'saldo-freelance-v1';
 // ID de cliente OAuth (público). Se usa para guardar tus datos en tu Google Drive (carpeta oculta de la app).
@@ -191,6 +191,7 @@ function blank() {
     incomeCategories: [], // categorías de ingreso creadas por ti
     yape: { opening: 0 }, // saldo de Yape antes de los movimientos anotados
     catStyles: {}, // icono y color de las categorías que creas: { nombre: { icon, color } }
+    merchantCats: {}, // categoría elegida a mano para cada comercio de Apple Pay
     contacts: [], // contactos frecuentes: { id, name, uses, lastKind, lastCategory }
     horizon: '', // fecha de la previsión en Inicio (AAAA-MM-DD); vacía = fin de este mes
     // Billetera unida a Gastos: su saldo es el que calculan tus movimientos (una sola fuente de verdad).
@@ -336,6 +337,7 @@ function normalize(raw) {
     incomeCategories: arr(raw.incomeCategories).map(String),
     yape: { opening: round2(raw.yape?.opening) },
     catStyles: raw.catStyles && typeof raw.catStyles === 'object' ? raw.catStyles : {},
+    merchantCats: raw.merchantCats && typeof raw.merchantCats === 'object' ? raw.merchantCats : {},
     contacts: arr(raw.contacts).filter(c => c && c.name).map(c => ({ id: c.id || uid(), name: String(c.name), uses: Number(c.uses) || 0, lastKind: c.lastKind === 'in' ? 'in' : 'out', lastCategory: String(c.lastCategory || '') })),
     plan: { ...d.plan, ...(raw.plan || {}) },
     horizon: raw.horizon || d.horizon,
@@ -2361,6 +2363,8 @@ function expenseForm(x = null, kind0 = 'out', pre = {}) {
       }
       const contact = el('contact').value.trim().replace(/\s+/g, ' ');
       const next = { kind, amount, currency: 'PEN', category, note: el('note').value.trim(), date: el('date').value, ...(contact ? { contact } : {}), ...(op ? { op } : {}) };
+      // Cambiar la categoría de un pago con Apple Pay enseña a la app para la próxima en ese comercio.
+      if (x?.merchant && category !== x.category && merchantKey(x.merchant)) data.merchantCats[merchantKey(x.merchant)] = category;
       if (x) { delete x.contact; Object.assign(x, next); }
       else data.expenses.push({ id: uid(), ...next });
       if (contact) {
@@ -3243,6 +3247,20 @@ async function inboxCall(cfg, params, body) {
   if (!res || res.ok === false) throw new Error((res && res.error) || 'inbox');
   return res;
 }
+// Categoría de un pago con Apple Pay según el comercio. Lo que corrijas a mano manda sobre estas reglas.
+const MERCHANT_RULES = [
+  ['Comida', /\b(uber ?eats|rappi|pedidos ?ya|tambo|oxxo|mass|wong|metro|plaza ?vea|vivanda|tottus|kfc|bembos|mc ?donald'?s|starbucks|pizza\w*|burger\w*|poller\w+|chifa|cevicher\w+|restaur\w+|cafe\w*|panader\w+|pasteler\w+)\b/],
+  ['Transporte', /\b(uber|cabify|didi|in ?drive|primax|repsol|petroperu|pecsa|grifo|peaje|metropolitano)\b/],
+  ['Salud', /\b(inkafarma|mifarma|botica\w*|farmacia\w*|clinica\w*|laboratorio\w*)\b/],
+  ['Servicios', /\b(claro|movistar|entel|bitel|enel|pluz|luz del sur|sedapal|calidda|win)\b/],
+  ['Ocio', /\b(cineplanet|cinemark|cinepolis|netflix|spotify|steam|playstation|nintendo|teleticket|joinnus)\b/],
+  ['Compras', /\b(falabella|ripley|oechsle|sodimac|promart|maestro|miniso|zara|amazon|mercado ?libre|hiraoka|coolbox)\b/],
+];
+const merchantKey = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z'& ]+/g, ' ').trim().replace(/\s+/g, ' ');
+function merchantCategory(merchant) {
+  const key = merchantKey(merchant);
+  return data.merchantCats[key] || (MERCHANT_RULES.find(([, re]) => re.test(key)) || ['Otros'])[0];
+}
 let inboxBusy = false;
 // Devuelve cuántos movimientos nuevos entraron, o -1 si no se pudo conectar.
 async function pullInbox() {
@@ -3261,13 +3279,19 @@ async function pullInbox() {
       known.add(id);
       const kind = it.kind === 'in' ? 'in' : 'out';
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(it.date)) ? String(it.date) : todayISO();
-      let category = String(it.category || '').trim() || 'Otros';
+      const merchant = String(it.merchant || '').trim().replace(/\s+/g, ' ');
+      let category = String(it.category || '').trim() || (merchant ? merchantCategory(merchant) : 'Otros');
       const found = kindCategories(kind).find(c => c.toLowerCase() === category.toLowerCase());
       if (found) category = found;
       else (kind === 'in' ? data.incomeCategories : data.customCategories).push(category);
       const contact = String(it.contact || '').trim().replace(/\s+/g, ' ');
-      const note = String(it.note || '').trim();
-      data.expenses.push({ id, kind, date, amount, currency: 'PEN', category, note, ...(contact ? { contact } : {}), via: 'atajo' });
+      // Gastos va en soles: un pago en otra moneda se convierte y el monto original queda en el detalle.
+      const cur = CURRENCIES[it.currency] ? it.currency : 'PEN';
+      const soles = round2(toPEN(amount, cur));
+      if (!(soles > 0)) continue;
+      const note = String(it.note || '').trim() || [merchant, cur === 'PEN' ? '' : money(amount, cur)].filter(Boolean).join(' · ');
+      const card = String(it.card || '').trim();
+      data.expenses.push({ id, kind, date, amount: soles, currency: 'PEN', category, note, ...(contact ? { contact } : {}), ...(merchant ? { merchant } : {}), ...(card ? { card } : {}), via: merchant ? 'applepay' : 'atajo' });
       if (contact) {
         const c = data.contacts.find(y => contactKey(y.name) === contactKey(contact));
         if (c) { c.uses++; c.lastKind = kind; c.lastCategory = category; }

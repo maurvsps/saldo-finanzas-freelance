@@ -46,6 +46,8 @@ Para firmar con una clave propia (y poder actualizar el APK sin desinstalar), a�
 
 Saldo se instala en la pantalla de inicio de iPhone (Safari → Compartir → Añadir a pantalla de inicio) y se ve a pantalla completa, con tema oscuro fijo y estilo Liquid Glass. Funciona sin internet gracias a `sw.js`.
 
+Con una automatización de Atajos, cada pago con **Apple Pay** se anota solo y se categoriza por comercio (paso 5 de la guía).
+
 Con **Tocar atrás** (doble toque = gasto, triple = ingreso) un atajo de la app Atajos registra un movimiento sin abrir Saldo: lo manda a una hoja de Google (`ios/apps-script/Code.gs`) y Saldo lo trae al abrirse. Todo el paso a paso está en [`ios/GUIA-IPHONE.md`](ios/GUIA-IPHONE.md). La dirección del buzón y la clave se guardan solo en el dispositivo (Ajustes → Atajo del iPhone), no en los respaldos.
 
 ## Publicar una versión

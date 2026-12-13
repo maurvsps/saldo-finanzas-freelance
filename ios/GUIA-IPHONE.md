@@ -90,6 +90,40 @@ Toca la parte de atrás del iPhone dos o tres veces seguidas, con ritmo firme. F
 
 ---
 
+## 5. Apple Pay: anotar solo cada pago
+
+Necesitas el buzón del paso 2 **con el código actual**. Si ya lo tenías: en Apps Script pega de nuevo `ios/apps-script/Code.gs`, **vuelve a poner tu clave** en `TOKEN`, guarda y ve a **Implementar → Administrar implementaciones → lápiz → Versión nueva → Implementar**.
+
+1. App **Atajos → Automatización → +** → **Transacción** (también puede aparecer como «Wallet» o «Cuando hago una transacción»).
+2. Marca las tarjetas que quieres registrar y elige **Ejecutar inmediatamente**.
+3. Añade **Obtener contenido de URL**:
+   - URL: tu dirección `/exec`
+   - Método: **POST**, cuerpo **JSON**, todos los campos de tipo **Texto**:
+     | Clave | Valor |
+     |---|---|
+     | `token` | tu clave |
+     | `action` | `add` |
+     | `kind` | `out` |
+     | `amount` | Entrada del atajo → **Importe** (o «Monto») |
+     | `merchant` | Entrada del atajo → **Comercio** |
+     | `card` | Entrada del atajo → **Tarjeta** |
+4. Añade **Obtener valor del diccionario** → clave `mensaje`.
+5. Añade **Mostrar notificación** con ese valor.
+
+Los nombres exactos cambian un poco según tu versión de iOS. En iOS 27, comprueba que la automatización quede **activada**.
+
+**Probarlo:** solo se puede con un pago de verdad. Si ejecutas el atajo a mano, Wallet no le pasa datos y verás «No anoté el pago».
+
+**Categorías:** Saldo la elige por el nombre del comercio (Tambo → Comida, Uber → Transporte…). Si no lo conoce, pone «Otros». Cámbiala una vez y la recordará para ese comercio.
+
+**Ten en cuenta:**
+- Según guías de terceros, se activa al pagar en tienda acercando el iPhone, no en compras por internet o dentro de apps.
+- Algunos bancos no le pasan el monto o el comercio a Wallet; en ese caso te avisa para anotarlo a mano.
+- Sin internet al momento de pagar, el pago no llega al buzón.
+- Todo lo de Gastos sale del mismo saldo (Yape). Si pagas con una tarjeta que **no** usa ese dinero (por ejemplo, de crédito), no la marques en el paso 2 o ajusta el saldo después.
+
+---
+
 ## Cómo llega a la app
 
 1. El atajo manda el movimiento al buzón (queda «pendiente» en la hoja).
